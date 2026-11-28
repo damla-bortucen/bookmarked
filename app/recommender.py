@@ -81,6 +81,10 @@ class BookRecommender:
             min_size=1,
             max_size=4,
             configure=_configure,   # each new connection learns the vector type
+            # test each connection before handing it out; a dead one is replaced, not used
+            # neon drops idle connections when it suspends, and keep-warm means the app
+            # now lives long enough to hold one. costs one tiny round trip per request
+            check=ConnectionPool.check_connection,
             open=True,
         )
         genres = cls._top_tags(pool, "genres", tag_limit)
