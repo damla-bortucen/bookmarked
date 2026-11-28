@@ -4,6 +4,16 @@
         <title>{{ title }}</title>
          <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
+
+        <!-- link previews (linkedin, slack, etc. read these, not the page) -->
+        <!-- og:image must be an absolute url: the crawler fetches it on its own -->
+        <meta property="og:type" content="website">
+        <meta property="og:url" content="https://bookmarked-qktw.onrender.com/">
+        <meta property="og:title" content="BookMarked: find books by meaning">
+        <meta property="og:description" content="Semantic search across ~60,000 books.">
+        <meta property="og:image" content="https://bookmarked-qktw.onrender.com/static/og.png">
+        <link rel="icon" href="/static/favicon.png">
+
         <link rel="stylesheet" href="/static/css/tailwind.css">
         <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
         <script src="/static/js/app.js" defer></script> 
