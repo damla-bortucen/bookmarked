@@ -36,3 +36,18 @@ jobs:
 
       - name: Embed new and changed books
         run: python -m data_ingest.embeddings
+
+  keepalive:
+    # GitHub disables scheduled workflows in public repos after 60 days with no
+    # commits. Enabling an already-enabled workflow resets that timer.
+    # Its own job, with no needs, so it still runs when the refresh fails.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write   # needed to enable a workflow
+    steps:
+      - name: Reset the 60-day inactivity timer
+        env:
+          GH_TOKEN: ${{ github.token }}    # github creates a fresh password-like token at start of every run
+        # --repo because there's no checkout, so gh can't work out the repo itself
+        run: gh workflow enable refresh-catalogue.yml --repo "$GITHUB_REPOSITORY"
