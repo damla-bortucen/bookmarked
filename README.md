@@ -60,32 +60,26 @@ https://github.com/user-attachments/assets/23bdfb9d-5306-4927-9473-6dbcee93bdd4
 
 ---
 
-## How it works
-
-One table. Each row holds a book and its embedding.
+## Architecture
 
 ```
 Hardcover GraphQL API  ──▶  books (Postgres + pgvector)  ──▶  FastAPI + HTMX
 ```
 
-The measurements behind these choices are in [NOTES.md](NOTES.md).
+One table holds every book and its embedding - no separate vector store. The
+measurements behind these choices are in [NOTES.md](NOTES.md).
 
-### 1. Ingest - `data_ingest/hardcover.py`
+**Ingest** - [`data_ingest/hardcover.py`](data_ingest/hardcover.py) pages the full
+Hardcover catalogue, keeping ~60k books with a description and **at least 25 readers**.
+It upserts on Hardcover's ID, so re-running refreshes rows instead of duplicating them,
+and splits Hardcover's tags into `genres`, `moods` and `content_warnings` arrays.
 
-Pages the full Hardcover catalogue, keeping books with a description and **at least 25 readers**.
+**Embed** - [`data_ingest/embeddings.py`](data_ingest/embeddings.py) represents each
+book as `title / authors / description` and embeds it with `text-embedding-3-small` at
+**512 dimensions**, down from the native 1536.
 
-Hardcover's `cached_tags` are split into `genres`, `moods`, and `content_warnings` arrays,
-ordered most-applied first.
-Re-running the script refreshes the catalogue instead of duplicating it.
-
-### 2. Embed - `data_ingest/embeddings.py`
-
-Each book is represented as `title / authors / description` and embedded with a
-`text-embedding-3-small` vector at **512 dimensions**, stored in the `embedding` column.
-
-### 3. Search - `app/recommender.py` + `app/queries.py`
-
-Every search is **two stages in one query**:
+**Search** - [`app/recommender.py`](app/recommender.py) runs every search as **two
+stages in one query** (SQL in [`app/queries.py`](app/queries.py)):
 
 ```sql
 -- stage 1: nearest neighbours, via the HNSW index
@@ -109,82 +103,40 @@ or mood narrows the candidate pool rather than shrinking the final eight.
 **Find by books** averages the picked books' stored vectors and searches with the result,
 excluding the picks from their own results.
 
-### 4. Web app - `app/main.py`
+**Web app** - [`app/main.py`](app/main.py) serves Jinja templates through FastAPI. Routes
+return HTML fragments that [HTMX](https://htmx.org/) swaps into the page, so there's no
+JavaScript bundle or SPA - just a Tailwind build for the CSS. Search by description with
+optional genre and mood filters, or pick up to three books from a title typeahead;
+results render as a cover gallery.
 
-FastAPI serving Jinja templates (`_results.html`, `_book_options.html`, `_book_detail.html`) with [HTMX](https://htmx.org/), 
-styled with Tailwind.
-No build step. Routes return HTML fragments that get swapped into the page.
+---
 
-- **Search by description** - free-text query, optional genre and mood filters.
-- **Find by books** - a debounced title typeahead (`ILIKE`, most-read first); pick up to
-  three and get recommendations from your average taste vector.
-- Results render as a cover gallery, falling back to a placeholder when a book has no cover.
+## Production
 
-### 5. Refresh - `.github/workflows/refresh-catalogue.yml`
-
-The catalogue goes stale, so a scheduled GitHub Action re-runs the pipeline weekly:
-
-```yaml
-on:
-  schedule:
-    - cron: "17 4 * * 0"   # Sundays 04:17 UTC
-  workflow_dispatch: {}    # plus a "Run workflow" button
-```
-
-It re-fetches everything rather than syncing incrementally in a 7-day window.
-Full run: 62 requests, about 3 minutes.
-
-`DATABASE_URL`, `OPENAI_API_KEY` and `HARDCOVER_TOKEN` are stored as repository secrets.
-
-A second job, `keepalive`, stops GitHub from switching the schedules off: it disables
-scheduled workflows after 60 days without a commit, and re-enabling them each week
-resets that timer.
-
-### 6. Ship - `.github/workflows/ci.yml` + `render.yaml`
-
-```
-PR ──▶ tests ──▶ merge to main ──▶ tests ──▶ deploy hook ──▶ Render
-```
-
-Tests run on every pull request and on `main`. The deploy job `needs` the test
-job, so a failing suite means no deploy at all - rather than a red build sitting
-next to a broken live site.
-
-```yaml
-deploy:
-  needs: test
-  if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-```
-
-Render's `autoDeploy` is **off**; deploys are triggered by a hook from CI, not
-by the push itself. The tests are integration tests - importing `app.main` opens
-a real connection pool - so CI uses the same `DATABASE_URL` and `OPENAI_API_KEY`
-secrets as the refresh workflow.
-
-| Test file | Covers |
-| --- | --- |
-| `tests/test_contract.py` | `EMBED_DIMENSIONS`, `DIMENSIONS` and `VECTOR(512)` still agree |
-| `tests/test_routes.py` | every route returns what the templates expect |
-
-### 7. Keep warm - `.github/workflows/keep-warm.yml`
-
-Render's free tier sleeps after 15 idle minutes, and waking takes about a minute. A
-scheduled Action pings the site so it never gets there:
-
-```yaml
-- cron: "*/5 7-22 * * *"   # every 5 minutes, 07:00–22:55 UTC
-```
-
-Every 5 minutes rather than 14, because GitHub's scheduled runs can start late. Daytime
-only, which uses about 500 of the 750 free instance hours a month.
-
-Keeping the app alive exposed a second problem: Neon drops idle database connections,
-and a process that never restarts held on to dead ones. The connection pool now checks
-each connection before handing it out.
+- **Gated deploys** - [`ci.yml`](.github/workflows/ci.yml) runs the tests on every pull
+  request and on `main`, and the deploy job `needs` them. Render's auto-deploy is off
+  ([`render.yaml`](render.yaml)), so a failing suite means no deploy at all, rather than
+  a red build next to a broken live site. The tests run against the real database, and
+  one checks that the 512-dimension setting agrees in all three places it's defined.
+- **Weekly catalogue refresh** - [`refresh-catalogue.yml`](.github/workflows/refresh-catalogue.yml)
+  re-runs ingest and embed every Sunday: a full re-fetch rather than an incremental
+  sync, about 7 minutes end to end. A second job resets GitHub's 60-day inactivity
+  timer, which would otherwise switch the schedules off.
+- **No daytime cold starts** - Render's free tier sleeps after 15 idle minutes.
+  [`keep-warm.yml`](.github/workflows/keep-warm.yml) pings the site every 5 minutes
+  during UK daytime, which fits inside the free hours. Keeping the app alive exposed a
+  second problem: Neon drops idle database connections, and the long-running process
+  held on to dead ones. The connection pool now checks each connection before use.
 
 ---
 
 ## Setup
+
+You need Python 3.12, a Postgres with the `vector` extension, an OpenAI API key and a
+[Hardcover](https://hardcover.app) API token.
+
+<details>
+<summary><strong>Run it locally</strong></summary>
 
 ### 1. Install dependencies
 
@@ -203,66 +155,51 @@ HARDCOVER_TOKEN=...
 Hardcover's token already includes the `Bearer ` prefix - don't add a second one, or you
 get "Unable to verify token", which reads like an expired key.
 
-### 3. Create the table
+To run the scheduled workflows on a fork, add the same three values as repository
+secrets.
 
-Needs a Postgres with the `vector` extension available.
+### 3. Create the table, load the catalogue, build the indexes
 
 ```bash
 psql "$DATABASE_URL" -f db/schema.sql
-```
-
-### 4. Load the catalogue, then embed it
-
-```bash
 python -m data_ingest.hardcover     # ~60k books, rate-limited to 60 req/min
 python -m data_ingest.embeddings    # batches of 200; safe to interrupt and resume
-```
-
-### 5. Build the indexes
-
-After the load, not before: indexing 60k rows once is far cheaper than 60k
-incremental index updates, and a missing index only makes queries slow, never wrong.
-
-```bash
 psql "$DATABASE_URL" -f db/indexes.sql
 ```
 
-### 6. Build the stylesheet
+Indexes come after the load: indexing 60k rows once is far cheaper than 60k incremental
+updates, and a missing index only makes queries slow, never wrong.
 
-`static/css/tailwind.css` is generated and **not committed**, so a fresh clone has no
-CSS until you build it. Render runs the same build at deploy time.
+### 4. Build the stylesheet and run
 
-The standalone CLI is gitignored too - grab **v4.3.1**, matching the version pinned in
-`render.yaml`. The URL below is the macOS arm64 build; swap the asset name for
-`tailwindcss-linux-x64` or `tailwindcss-macos-x64` depending on your device:
+`static/css/tailwind.css` is generated and not committed, so a fresh clone has no CSS
+until you build it. Get the Tailwind **v4.3.1** standalone CLI (the version pinned in
+`render.yaml`) for your OS - swap `macos-arm64` for `macos-x64` or `linux-x64`:
 
 ```bash
 curl -sSLo tailwindcss \
   https://github.com/tailwindlabs/tailwindcss/releases/download/v4.3.1/tailwindcss-macos-arm64
 chmod +x tailwindcss
 ./tailwindcss -i static/css/input.css -o static/css/tailwind.css
-```
-
-### 7. Run it
-
-```bash
 uvicorn app.main:app --reload
 ```
 
-While editing templates, leave the watcher running in a second terminal. Tailwind only
-emits the classes it finds when it runs, so a class you just typed does nothing until a
-rebuild:
+While editing templates, run the build with `--watch` in a second terminal - Tailwind
+only emits the classes it finds when it runs.
 
-```bash
-./tailwindcss -i static/css/input.css -o static/css/tailwind.css --watch
-```
+</details>
 
 ---
 
 ## Roadmap
 
-- use `content_warnings` as an exclusion filter
-- a personal shelf (TBR) - the first feature that would need writes
+- **Content-warning filter**: let readers exclude books by warning. The tags are already
+  stored as an array, beside the genre and mood filters.
+- **A personal TBR shelf**: save books to a reading list. The first feature that needs
+  user accounts and writes; today the web app only reads.
+- **API**: JSON endpoints for search and find-by-books, so other apps can use the
+  recommender. The engine in `recommender.py` has no web dependency and already returns
+  plain rows.
 
 ---
 
