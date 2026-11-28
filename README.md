@@ -27,6 +27,14 @@
   </a>
 </p>
 
+<p align="center">
+  <a href="https://bookmarked-qktw.onrender.com"><strong>BookMarked</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#setup">Run it locally</a>
+  <br />
+  <sub>Free hosting: outside UK daytime, the first load can take a minute.</sub>
+</p>
+
 ## About
 
 A semantic book recommendation engine. Describe the book you want in plain language -
@@ -37,27 +45,7 @@ you already love and get recommendations from the average of their vectors.
 Built on the [Hardcover](https://hardcover.app) catalogue, stored in **Postgres +
 pgvector**, served by **FastAPI + HTMX**.
 
-**[Live demo →](https://bookmarked-qktw.onrender.com)**
-*Hosted on Render's free tier. It's [kept awake](#7-keep-warm---githubworkflowskeep-warmyml) during UK daytime; overnight, the first request can take a minute to wake.*
-
-*A walkthrough of the live app:*
-
 https://github.com/user-attachments/assets/23bdfb9d-5306-4927-9473-6dbcee93bdd4
-
-To run it yourself, see [Setup](#setup).
-
-<details open="open">
-<summary>Table of Contents</summary>
-
-- [About](#about)
-- [Tech stack](#tech-stack)
-- [How it works](#how-it-works)
-- [Setup](#setup)
-- [Roadmap](#roadmap)
-- [Acknowledgements](#acknowledgements)
-- [License](#license)
-
-</details>
 
 ---
 
