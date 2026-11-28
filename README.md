@@ -51,14 +51,12 @@ https://github.com/user-attachments/assets/23bdfb9d-5306-4927-9473-6dbcee93bdd4
 
 ## Tech stack
 
-- **Python 3.12**
-- **Postgres + [pgvector](https://github.com/pgvector/pgvector)** - books and embeddings in one table
-- **psycopg 3** - connection pooling, named-parameter SQL
-- **OpenAI** `text-embedding-3-small` - 512-dimension embeddings
-- **[Hardcover](https://hardcover.app) GraphQL API** - source catalogue
-- **FastAPI + Uvicorn** - web app and server
-- **HTMX + Jinja2** - server-rendered, dynamic UI (no SPA build)
-- **Tailwind CSS** - styling, via the standalone CLI
+| Layer | Stack |
+| --- | --- |
+| **Data & search** | Postgres + [pgvector](https://github.com/pgvector/pgvector) (books and embeddings in one table, HNSW index) · OpenAI `text-embedding-3-small` (512 dimensions) · [Hardcover](https://hardcover.app) GraphQL API (source catalogue) |
+| **Backend** | Python 3.12 · FastAPI + Uvicorn · psycopg 3 (connection pool, named-parameter SQL) |
+| **Frontend** | HTMX + Jinja2 (server-rendered fragments, no SPA) · Tailwind CSS (standalone CLI, no Node) |
+| **Infrastructure** | Render (hosting) · Neon (managed Postgres) · GitHub Actions (tests, gated deploys, weekly catalogue refresh) |
 
 ---
 
