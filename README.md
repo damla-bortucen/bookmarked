@@ -38,7 +38,7 @@ Built on the [Hardcover](https://hardcover.app) catalogue, stored in **Postgres 
 pgvector**, served by **FastAPI + HTMX**.
 
 **[Live demo →](https://bookmarked-qktw.onrender.com)**
-*Hosted on Render's free tier, so the first request takes a minute to wake.*
+*Hosted on Render's free tier. It's [kept awake](#7-keep-warm---githubworkflowskeep-warmyml) during UK daytime; overnight, the first request can take a minute to wake.*
 
 *A walkthrough of the live app:*
 
@@ -70,7 +70,7 @@ To run it yourself, see [Setup](#setup).
 - **[Hardcover](https://hardcover.app) GraphQL API** - source catalogue
 - **FastAPI + Uvicorn** - web app and server
 - **HTMX + Jinja2** - server-rendered, dynamic UI (no SPA build)
-- **Tailwind CSS** - styling, via the standalone CLIyee
+- **Tailwind CSS** - styling, via the standalone CLI
 
 ---
 
@@ -150,6 +150,10 @@ Full run: 62 requests, about 3 minutes.
 
 `DATABASE_URL`, `OPENAI_API_KEY` and `HARDCOVER_TOKEN` are stored as repository secrets.
 
+A second job, `keepalive`, stops GitHub from switching the schedules off: it disables
+scheduled workflows after 60 days without a commit, and re-enabling them each week
+resets that timer.
+
 ### 6. Ship - `.github/workflows/ci.yml` + `render.yaml`
 
 ```
@@ -175,6 +179,22 @@ secrets as the refresh workflow.
 | --- | --- |
 | `tests/test_contract.py` | `EMBED_DIMENSIONS`, `DIMENSIONS` and `VECTOR(512)` still agree |
 | `tests/test_routes.py` | every route returns what the templates expect |
+
+### 7. Keep warm - `.github/workflows/keep-warm.yml`
+
+Render's free tier sleeps after 15 idle minutes, and waking takes about a minute. A
+scheduled Action pings the site so it never gets there:
+
+```yaml
+- cron: "*/5 7-22 * * *"   # every 5 minutes, 07:00–22:55 UTC
+```
+
+Every 5 minutes rather than 14, because GitHub's scheduled runs can start late. Daytime
+only, which uses about 500 of the 750 free instance hours a month.
+
+Keeping the app alive exposed a second problem: Neon drops idle database connections,
+and a process that never restarts held on to dead ones. The connection pool now checks
+each connection before handing it out.
 
 ---
 
