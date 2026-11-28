@@ -2,9 +2,9 @@ name: Keep warm
 
 on:
   schedule:
-    # Every 5 minutes, 07:00–22:55 UTC (UK daytime; an hour later in the evening during BST).
+    # Every 5 minutes, 07:00–22:55 UTC (UK daytime).
     # Render's free plan sleeps after 15 idle minutes. GitHub often starts scheduled
-    # runs late, so pinging every 5 leaves room for a late run or two before 15 is reached.
+    # runs late, so pinging every 5 leaves room for a late runs.
     - cron: "*/5 7-22 * * *"
   workflow_dispatch: {}   # manual "Run workflow" button, for testing
 
