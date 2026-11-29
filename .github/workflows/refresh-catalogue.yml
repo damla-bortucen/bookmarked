@@ -53,4 +53,3 @@ jobs:
         # one line per scheduled workflow: the timer applies to each
         run: |
           gh workflow enable refresh-catalogue.yml --repo "$GITHUB_REPOSITORY"
-          gh workflow enable keep-warm.yml --repo "$GITHUB_REPOSITORY"
