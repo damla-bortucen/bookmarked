@@ -123,8 +123,10 @@ results render as a cover gallery.
   sync, about 7 minutes end to end. A second job resets GitHub's 60-day inactivity
   timer, which would otherwise switch the schedules off.
 - **No daytime cold starts** - Render's free tier sleeps after 15 idle minutes.
-  [`keep-warm.yml`](.github/workflows/keep-warm.yml) pings the site every 5 minutes
-  during UK daytime, which fits inside the free hours. Keeping the app alive exposed a
+  An external pinger ([cron-job.org](https://cron-job.org)) hits the site every 5 minutes
+  during UK daytime, which fits inside the free hours. It started life as a GitHub
+  Actions schedule, but GitHub's cron is best-effort and ran 2 of ~150 daytime slots on
+  its first day, hours apart. Keeping the app alive exposed a
   second problem: Neon drops idle database connections, and the long-running process
   held on to dead ones. The connection pool now checks each connection before use.
 
