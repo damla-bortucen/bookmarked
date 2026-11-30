@@ -8,7 +8,10 @@ from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from app.queries import PICKED_VECTORS, SEARCH, SIMILAR_TO_PICKS, TOP_TAGS, SEARCH_TITLES, BOOK_COUNT, BOOK_DETAIL
+from app.queries import (
+    PICKED_VECTORS, SEARCH, SIMILAR_TO_PICKS, TOP_TAGS, SEARCH_TITLES, BOOK_COUNT, BOOK_DETAIL,
+    SEARCH_SETTINGS,
+)
 
 load_dotenv()
 
@@ -20,6 +23,11 @@ MIN_SEARCH_CHARS = 3        # for search by description
 MAX_SEARCH_CHARS = 500      # the embedding API rejects over 8192 tokens (~30k chars)
 POPULARITY_WEIGHT = 0.05    # how strongly reader count nudges the ranking
 CANDIDATE_POOL = 200
+# ef_search is how many candidate nodes to hold while walking the graph.
+# the algorithm keeps a shortlist of the best candidates so far, and keeps exploring outward from all of them
+# when its full, the worst candidate gets evicted and its neighbors are never explored
+# so it must be at least CANDIDATE_POOL; roughly double (see NOTES.md)
+HNSW_EF_SEARCH = 400
 
 # The user picks one of these instead of a raw number.
 POPULARITY_PRESETS = {
@@ -46,16 +54,22 @@ client = OpenAI()
 def _configure(conn) -> None:
     register_vector(conn)   # make Postgres vector values come back as Vector objects
     conn.autocommit = True
+    # the HNSW settings are NOT set here: a connection-level SET can be lost
+    # behind Neon's pooler. _vector_search applies them per query instead.
 
-    # keep walking the HNSW graph until LIMIT is filled
-    # doesnt guarantee distance order but faster
-    conn.execute("SET hnsw.iterative_scan = relaxed_order") 
 
-    # ef_serach is how many candidate nodes to hold while walking the graph
-    # the algorithm keeps a shortlist of the best candidates so far, and keeps exploring outward from all of them
-    # when its full, the worst candidate gets evicted and its neighbors are never explored
-    # so ef_search must be at least as large as the number of rows you ask for
-    conn.execute("SET hnsw.ef_search = 400")
+def _vector_search(conn, sql: str, params: dict) -> list[dict]:
+    """
+    Run a nearest-neighbour query with the HNSW settings applied to it.
+
+    Settings and query share one transaction, and a transaction always runs on
+    one server process, so the settings are guaranteed to reach the query.
+    """
+
+    with conn.transaction():
+        conn.execute(SEARCH_SETTINGS, {"ef_search": str(HNSW_EF_SEARCH)})
+        with conn.cursor(row_factory=dict_row) as cur:
+            return cur.execute(sql, params).fetchall()
 
 
 class BookRecommender:
@@ -139,8 +153,7 @@ class BookRecommender:
             "limit": limit,
         }
         with self.pool.connection() as conn:
-            with conn.cursor(row_factory=dict_row) as cur:
-                return cur.execute(SEARCH, params).fetchall()
+            return _vector_search(conn, SEARCH, params)
 
 
     def recommend_from_books(
@@ -173,8 +186,7 @@ class BookRecommender:
                 "weight": weight,
                 "limit": limit,
             }
-            with conn.cursor(row_factory=dict_row) as cur:
-                return cur.execute(SIMILAR_TO_PICKS, params).fetchall()
+            return _vector_search(conn, SIMILAR_TO_PICKS, params)
 
 
     def search_titles(self, query: str, limit: int = 5) -> list[dict]:

@@ -1,6 +1,18 @@
 BOOK_COUNT = "SELECT count(*) FROM books"
 
 
+# HNSW settings for one search, run inside the search's own transaction.
+# set_config(..., true) is SET LOCAL: it lasts until the transaction ends.
+SEARCH_SETTINGS = """
+SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true),
+       set_config('hnsw.ef_search', %(ef_search)s, true)
+"""
+# iterative_scan: keep walking the graph until LIMIT is filled, even when a
+# genre/mood filter rejects most of what the index hands back
+# ef_search: how many candidates the walk holds at once (passed as text,
+# because set_config takes text)
+
+
 TOP_TAGS = """
 SELECT (array_agg(tag ORDER BY n DESC))[1] AS label
 FROM (
@@ -25,7 +37,8 @@ WITH candidates AS (
            genres, moods,
            1 - (embedding <=> %(vec)s::vector) AS similarity
     FROM books
-    WHERE (%(genre)s::text IS NULL OR EXISTS (
+    WHERE embedding IS NOT NULL
+    AND (%(genre)s::text IS NULL OR EXISTS (
         SELECT 1 FROM unnest(genres) g WHERE lower(g) = lower(%(genre)s)))
     AND (%(mood)s::text IS NULL OR EXISTS (
         SELECT 1 FROM unnest(moods) m WHERE lower(m) = lower(%(mood)s)))
@@ -41,7 +54,9 @@ LIMIT %(limit)s
 
 
 PICKED_VECTORS = """
-SELECT embedding FROM books WHERE hardcover_id = ANY(%(ids)s::int[])
+SELECT embedding FROM books
+WHERE hardcover_id = ANY(%(ids)s::int[])
+AND embedding IS NOT NULL
 """
 
 
@@ -53,7 +68,8 @@ WITH candidates AS (
            genres, moods,
            1 - (embedding <=> %(vec)s::vector) AS similarity
     FROM books
-    WHERE hardcover_id <> ALL(%(exclude)s::int[])
+    WHERE embedding IS NOT NULL
+    AND hardcover_id <> ALL(%(exclude)s::int[])
     ORDER BY embedding <=> %(vec)s::vector
     LIMIT %(pool)s
 )
@@ -66,7 +82,8 @@ LIMIT %(limit)s
 SEARCH_TITLES = """
 SELECT hardcover_id, title, authors, cover_url, users_count
 FROM books
-WHERE translate(title, $$’‘$$, $$''$$) ILIKE %(pattern)s
+WHERE embedding IS NOT NULL
+AND translate(title, $$’‘$$, $$''$$) ILIKE %(pattern)s
 ORDER BY users_count DESC
 LIMIT %(limit)s
 """
