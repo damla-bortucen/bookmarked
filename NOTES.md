@@ -145,20 +145,34 @@ pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=4, configure=_configure
 
 The pool opens a few connections at startup and reuses them. `max_size` limits concurrent database work; it is a ceiling, not a target.
 
-#### Configure runs per connection, not per query
+#### Configure runs per connection; search settings run per query
 
 ```python
 def _configure(conn):
     register_vector(conn)
-    conn.execute("SET hnsw.iterative_scan = relaxed_order")
+    conn.autocommit = True
 ```
 
-Both settings are connection-specific:
+`register_vector` teaches that connection's psycopg adapter how to send and receive
+vector values. It's client-side, so once per connection is enough. Because the adapter
+returns a `Vector` object, use `row[0].to_list()` before averaging selected vectors.
 
-- `SET` changes the database session. Skipping it would make performance depend on which pooled connection handled the request.
-- `register_vector` teaches that connection's psycopg adapter how to send and receive vector values.
+The HNSW settings used to live here too, as a plain `SET`, and that was a bug.
+A `SET` belongs to the **server process** that ran it, not to the client connection.
+Neon's pooler shares a few server processes between all client connections, so a later
+query can land on a process that never ran the `SET` and silently search with
+`ef_search = 40`. Tested: a second connection that never ran `SET` saw the first one's
+value, because both were on the same process.
 
-Because the adapter returns a `Vector` object, use `row[0].to_list()` before averaging selected vectors.
+So each search applies its settings inside its own transaction:
+
+```sql
+SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true),   -- true = SET LOCAL
+       set_config('hnsw.ef_search', '400', true);
+```
+
+A transaction always runs on one server process, and `SET LOCAL` ends with it, so the
+settings always reach the query and never leak to anyone else's.
 
 ---
 
